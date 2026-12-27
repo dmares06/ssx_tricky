@@ -18,7 +18,8 @@
   },
   "homepage": "https://github.com/dmares06/ssx_tricky#readme",
   "dependencies": {
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "tone": "^15.1.22"
   },
   "type": "module"
 }

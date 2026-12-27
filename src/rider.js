@@ -31,6 +31,9 @@ export const POSES = {
   grab4:  { hipY: 0.54, lowX: -0.1, lowZ: -0.72, torX: -0.1, torZ: 0.62, tw: -0.2, hf: ['f', 0.05, 0.4, 0.34], hb: ['b', -0.16, 0.05, -0.04] }, // Indy
   grab5:  { hipY: 0.56, lowX: 0.25, lowZ: 0.6, torX: -0.2, torZ: -0.34, tw: -0.4, hf: ['f', -0.1, 0.34, 0.4], hb: ['b', 0.16, 0.05, -0.12] }, // Stalefish
   grab6:  { hipY: 0.56, lowX: 0.55, lowZ: 0.1, torX: -0.6, torZ: 0.4, tw: -0.6, hf: ['b', 0, 0.06, -0.62], hb: ['f', 0.1, 0.3, -0.42] }, // Seatbelt
+  ultra0: { hipY: 0.52, lowX: 0, lowZ: 0, torX: 0, torZ: 0.2, tw: 0, hf: ['f', -0.05, 0.5, 0.12], hb: ['f', -0.05, 0.5, -0.12] },     // Halo Spin
+  ultra1: { hipY: 0.9, lowX: 0, lowZ: 1.25, torX: 0, torZ: -0.75, tw: 0, hf: ['f', 0.1, 0.5, 0.3], hb: ['f', 0.1, 0.5, -0.3] },         // Atlas Press
+  ultra2: { hipY: 0.8, lowX: 0.5, lowZ: 0.5, torX: 0.9, torZ: 0.5, tw: 0, hf: ['f', -0.1, 0.25, 0.5], hb: ['f', -0.1, 0.1, 0.45] },      // Comet Dive
   crash:  { hipY: 0.62, lowX: 0.5, lowZ: 0.5, torX: 0.4, torZ: 0.9, tw: 0, hf: ['f', 0, 0.3, 0.45], hb: ['f', 0, 0.3, -0.45] },
 };
 
@@ -239,8 +242,8 @@ const spring = (s, target, w, z, dt) => { s.v = (s.v + w * w * (target - s.x) * 
 const sat = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 export class RiderRig {
-  constructor(def = RIDERS[0]) {
-    const L = def.look;
+  constructor(def = RIDERS[0], lookOverride = null) {
+    const L = lookOverride ? Object.assign({}, def.look, lookOverride) : def.look;
     this.def = def;
     this.root = new THREE.Group();
     this.lean = new THREE.Group();
@@ -403,6 +406,7 @@ export class RiderRig {
     // --- choose the base pose, then layer posture on top ---
     let P = POSES.ride, wPose = 15, zPose = 0.62;
     if (crash) P = POSES.crash;
+    else if (air && ph.air.ultra > 0) { P = POSES['ultra' + this.def.ultra.type]; wPose = 20; zPose = 0.7; }
     else if (air && ph.air.grab) { P = POSES['grab' + ph.air.grab]; wPose = 19; zPose = 0.8; }
     else if (air) P = POSES.air;
     else if (ph.crouching) P = POSES.crouch;
@@ -456,7 +460,9 @@ export class RiderRig {
 
     // --- board + boots ---
     this.lower.position.set(s.shift.x, s.hipY.x, 0);
-    this.lower.rotation.set(s.lowX.x, 0, s.lowZ.x + s.edge.x);
+    // Signature trick: eased progress drives the showpiece rotation.
+    const uT = air && ph.air.ultra > 0 ? sat(ph.air.ultra / 1.7) : 0, uE = uT * uT * (3 - 2 * uT), uType = this.def.ultra.type;
+    this.lower.rotation.set(s.lowX.x, uType === 0 ? uE * Math.PI * 6 : 0, s.lowZ.x + s.edge.x); // Halo Spin: board helicopters three times
     this.boardG.position.set(-s.shift.x, -s.hipY.x, 0);
     this.lower.updateMatrix();
 
@@ -514,6 +520,8 @@ export class RiderRig {
       q.multiply(this._q2.setFromEuler(e.set(ph.air.flip * D2R, 0, 0)));
       q.multiply(this._q2.setFromEuler(e.set(0, ph.air.spin * D2R, 0)));
     }
+    if (uT > 0 && uType === 1) q.multiply(this._q2.setFromEuler(e.set(0, 0, uE * Math.PI * 2)));      // Atlas Press: laid-out barrel roll
+    if (uT > 0 && uType === 2) q.multiply(this._q2.setFromEuler(e.set(uE * Math.PI * 2, 0, 0)));      // Comet Dive: superman front flip
     if (crash) { // rag-doll tumble that settles into a slide
       this.tumble += dt * (2 + ph.speed * 0.55);
       q.multiply(this._q2.setFromEuler(e.set(this.tumble, this.tumble * 0.6, Math.sin(this.tumble) * 0.8)));

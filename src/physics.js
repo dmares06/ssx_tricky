@@ -2,7 +2,7 @@
 // along its heading, sticks to the snow until the terrain falls away, and
 // flies on a floaty ballistic arc. All feel numbers live in TUNING.
 import * as THREE from './three.js';
-import { scoreAir, trickName } from './tricks.js';
+import { scoreAir, trickName, SCORING, NG } from './tricks.js';
 
 export const TUNING = {
   // --- ground speed ---
@@ -52,6 +52,10 @@ export const TUNING = {
   boostStart: 0.35,      // meter you start a run with
   boostPerPoint: 1 / 4000, // meter gained per trick point landed
   boostCleanLanding: 0.04, // meter for any clean landing
+  boostNearMiss: 0.08,   // meter for buzzing past a rival
+  // --- signature (ULTRA) trick ---
+  ultraMeter: 0.9,       // boost meter needed to start one (the meter decays, so "full" has some slack)
+  ultraTime: 1.7,        // s the signature trick takes; land before it ends and you crash
 };
 
 const D2R = Math.PI / 180;
@@ -73,7 +77,11 @@ export class RiderPhysics {
     this.loc = track.newLoc();
     this._loc2 = track.newLoc();
     this.air = { time: 0, spin: 0, flip: 0, spinVel: 0, flipVel: 0, grab: 0,
-      grabTime: [0, 0, 0, 0], heading: 0, name: '', lastKey: -1 };
+      grabTime: new Float32Array(NG + 1), heading: 0, name: '', lastKey: -1,
+      ultra: 0, ultraDone: false, ultraName: 'Ultra' };
+    this.m = { drag: 1, boost: 1, jump: 1, rot: 1, land: 1 };
+    this.rubber = 1; // AI rubber-band drag multiplier
+    this.repeats = new Map();
     this.reset();
   }
 
@@ -82,7 +90,14 @@ export class RiderPhysics {
     this.place(this.track.startS, 0, 0);
     this.boost = TUNING.boostStart;
     this.score = 0; this.bestTrick = 0; this.bestTrickName = ''; this.crashes = 0;
-    this.topSpeed = 0; this.finished = false; this.airCount = 0;
+    this.topSpeed = 0; this.finished = false; this.airCount = 0; this.finishTime = 0;
+    this.combo = 0; this.comboT = 0; this.bestCombo = 0; this.repeats.clear();
+  }
+
+  // Rider stats (1..5) -> feel multipliers. 3 is neutral.
+  setStats(st) {
+    this.m.drag = 1.12 - 0.04 * st.speed; this.m.boost = 0.88 + 0.04 * st.speed;
+    this.m.jump = 0.85 + 0.05 * st.air; this.m.rot = 0.82 + 0.06 * st.tricks; this.m.land = 0.82 + 0.06 * st.stability;
   }
 
   place(s, d, speed) {
@@ -99,7 +114,7 @@ export class RiderPhysics {
     this.prevJump = false; this.boosting = false; this.crouching = false;
     this.stuckT = 0; this.stuckS = s; this.edgeHit = false; this.landT = 0;
     this.air.time = 0; this.air.spin = 0; this.air.flip = 0; this.air.grab = 0;
-    this.air.spinVel = 0; this.air.flipVel = 0;
+    this.air.spinVel = 0; this.air.flipVel = 0; this.air.ultra = 0; this.air.ultraDone = false; this.prevUltra = false;
   }
 
   respawn() {
@@ -124,9 +139,10 @@ export class RiderPhysics {
     if (this.boosting) this.boost = Math.max(0, this.boost - T.boostDrain * dt);
     else this.boost = Math.max(0, this.boost - T.boostDecay * dt);
 
+    if (this.grounded && this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; }
     if (this.grounded) this.stepGround(dt, inp, ctrl);
     else this.stepAir(dt, inp, ctrl);
-    this.prevJump = inp.jumpHeld;
+    this.prevJump = inp.jumpHeld; this.prevUltra = !!inp.ultra;
 
     if (this.speed > this.topSpeed) this.topSpeed = this.speed;
 
@@ -183,7 +199,7 @@ export class RiderPhysics {
       this.vel.set(fx * inv * sp, dFprev * inv * sp, fz * inv * sp);
       p.y = Math.max(this.yFree, h0);
       if (ctrl && this.charge > 0.05) { // rode off the lip still crouched: late pop
-        this.vel.y += (T.jumpBase + T.jumpCharge * this.charge) * T.lateJumpMult;
+        this.vel.y += (T.jumpBase + T.jumpCharge * this.charge) * T.lateJumpMult * this.m.jump;
         this.onEvent('jump', { perfect: false, late: true });
       }
       this.takeoff();
@@ -202,9 +218,9 @@ export class RiderPhysics {
     if (this.crashT > 0) a = -sp * 1.6 + 5;
     else if (this.finished) a = -sp * 1.4 - 3;
     else {
-      a -= T.drag * sp * sp * (this.crouching ? T.crouchDragMult : 1);
+      a -= T.drag * this.m.drag * this.rubber * sp * sp * (this.crouching ? T.crouchDragMult : 1);
       a -= T.carveScrub * Math.max(0, Math.abs(this.steer) - T.carveFree) * sp;
-      if (this.boosting) a += T.boostAccel;
+      if (this.boosting) a += T.boostAccel * this.m.boost;
       if (sp < T.minSpeed) a += T.minSpeedPush;
     }
     sp = Math.max(0, sp + a * dt);
@@ -221,7 +237,7 @@ export class RiderPhysics {
     if (ctrl) {
       if (inp.jumpHeld) this.charge = Math.min(1, this.charge + dt / T.chargeTime);
       else if (this.prevJump) {
-        let jv = T.jumpBase + T.jumpCharge * this.charge;
+        let jv = (T.jumpBase + T.jumpCharge * this.charge) * this.m.jump;
         const lip = tr.nextLipDist(this.loc.s, this.loc.d);
         const perfect = lip <= Math.max(3.5, sp * T.perfectWindow);
         if (perfect) jv *= T.perfectBonus;
@@ -237,7 +253,7 @@ export class RiderPhysics {
     this.grounded = false;
     this.charge = 0;
     a.time = 0; a.spin = 0; a.flip = 0; a.spinVel = 0; a.flipVel = 0; a.grab = 0;
-    a.grabTime[1] = a.grabTime[2] = a.grabTime[3] = 0;
+    a.grabTime.fill(0); a.ultra = 0; a.ultraDone = false;
     a.heading = Math.atan2(this.vel.x, this.vel.z);
     a.name = ''; a.lastKey = -1;
     this.heading = a.heading;
@@ -254,8 +270,12 @@ export class RiderPhysics {
 
     if (ctrl) {
       // Rotation: fast ramp up, crisp stop, light magnetism toward clean angles.
-      a.spinVel = approach(a.spinVel, -inp.steer * T.spinRate, T.rotAccel * dt);
-      a.flipVel = approach(a.flipVel, inp.flip * T.flipRate, T.rotAccel * dt);
+      // Signature trick: needs a full meter, takes ultraTime, locks rotation while it plays.
+      if (inp.ultra && !this.prevUltra && this.boost >= T.ultraMeter && a.ultra === 0 && !a.ultraDone) { a.ultra = 1e-4; this.onEvent('ultra'); }
+      if (a.ultra > 0) { a.ultra += dt; if (a.ultra >= T.ultraTime) { a.ultra = 0; a.ultraDone = true; } }
+      const free = a.ultra > 0 ? 0 : 1;
+      a.spinVel = approach(a.spinVel, -inp.steer * T.spinRate * this.m.rot * free, T.rotAccel * dt);
+      a.flipVel = approach(a.flipVel, inp.flip * T.flipRate * this.m.rot * free, T.rotAccel * dt);
       a.spin += a.spinVel * dt;
       a.flip += a.flipVel * dt;
       if (inp.flip === 0) {
@@ -266,7 +286,7 @@ export class RiderPhysics {
         const off = wrapDeg(a.spin, 180);
         if (Math.abs(off) < T.autoLevelSpin) a.spin -= off * Math.min(1, 7 * dt);
       }
-      a.grab = inp.grab;
+      a.grab = a.ultra > 0 ? 0 : inp.grab;
       if (a.grab) a.grabTime[a.grab] += dt;
       // Live trick name (only rebuilt when it changes).
       const key = trickKey(a);
@@ -298,26 +318,38 @@ export class RiderPhysics {
     let quality = 'none', points = 0;
     if (ctrl) {
       const spinErr = Math.abs(wrapDeg(a.spin, 180)), flipErr = Math.abs(wrapDeg(a.flip, 360));
-      const widen = 1 + T.downhillBonus * clamp(-dF / 0.5, 0, 1); // steep downhill = safer
+      const widen = (1 + T.downhillBonus * clamp(-dF / 0.5, 0, 1)) * this.m.land; // steep downhill = safer; stability stat widens too
       const res = scoreAir(a);
       const didTrick = res.points > 0 || spinErr > 1 || flipErr > 1;
-      if (spinErr > T.sketchySpin * widen || flipErr > T.sketchyFlip * widen) quality = 'crash';
+      if (spinErr > T.sketchySpin * widen || flipErr > T.sketchyFlip * widen || a.ultra > 0) quality = 'crash';
       else if (spinErr > T.cleanSpin * widen || flipErr > T.cleanFlip * widen || a.grab) quality = 'sketchy';
       else quality = didTrick || a.time > 0.9 ? 'clean' : 'none';
 
+      let combo = 0, decayed = false;
       if (quality === 'crash') {
         this.crashT = T.crashTime; this.boost = 0; this.crashes++;
+        this.combo = 0; this.comboT = 0;
         sp *= 0.6;
       } else {
-        points = Math.round(res.points * (quality === 'sketchy' ? 0.5 : 1));
+        if (res.points > 0) { // variety + chaining: repeats decay, consecutive tricks multiply
+          const n = this.repeats.get(res.name) || 0;
+          this.repeats.set(res.name, n + 1);
+          decayed = n > 0;
+          this.combo = Math.min(SCORING.comboMax, this.combo + 1); this.comboT = SCORING.comboWindow;
+          if (this.combo > this.bestCombo) this.bestCombo = this.combo;
+          combo = this.combo;
+          points = res.points * Math.max(SCORING.repeatFloor, Math.pow(SCORING.repeatDecay, n)) * combo * (quality === 'sketchy' ? 0.5 : 1);
+          points = Math.round(points / 10) * 10;
+        }
         if (quality === 'sketchy') { sp *= T.sketchySpeedKeep; this.wobble = 0.7; }
         if (impact > T.hardImpact) sp *= 0.92;
         this.score += points;
         if (points > this.bestTrick) { this.bestTrick = points; this.bestTrickName = res.name; }
         this.boost = Math.min(1, this.boost + points * T.boostPerPoint +
           (quality === 'clean' ? T.boostCleanLanding : 0));
+        if (a.ultraDone) this.boost = 1; // a landed signature trick refills the meter
       }
-      this.onEvent('land', { quality, points, name: res.name, airtime: a.time, impact });
+      this.onEvent('land', { quality, points, name: res.name, airtime: a.time, impact, combo, decayed, ultra: a.ultraDone });
     }
     this.speed = sp;
     a.grab = 0;
@@ -347,6 +379,7 @@ export class RiderPhysics {
 function trickKey(a) {
   const half = Math.floor((Math.abs(a.spin) + 30) / 180);
   const flips = Math.floor((Math.abs(a.flip) + 45) / 360);
-  return half + flips * 32 + (a.flip >= 0 ? 0 : 1024) + a.grab * 2048 +
-    ((a.grabTime[1] > 0.15 ? 1 : 0) + (a.grabTime[2] > 0.15 ? 2 : 0) + (a.grabTime[3] > 0.15 ? 4 : 0)) * 8192;
+  let k = half + flips * 32 + (a.flip >= 0 ? 0 : 1024) + a.grab * 2048 + (a.ultra > 0 || a.ultraDone ? 16384 : 0);
+  for (let g = 1; g <= NG; g++) k += (a.grabTime[g] > SCORING.tweakTime ? 2 : a.grabTime[g] > SCORING.grabMinTime ? 1 : 0) * Math.pow(4, g) * 32768;
+  return k;
 }

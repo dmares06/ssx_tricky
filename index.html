@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Frostline — Stage 1</title>
-<meta name="claude:search" content="Frostline is an original 3D arcade snowboarding game prototype (early stage). You ride down a mountain course at high speed, launch off jumps, spin, flip and grab the board for trick points, and spend a boost meter. Golden-hour mountain scenery with stylised low-poly models, playable with keyboard or touch. Arcade snowboard racer, trick snowboarding game.">
+<title>Frostline</title>
+<meta name="claude:search" content="Frostline is an original 3D arcade snowboarding game prototype (Stage 2). You ride down a mountain course at high speed, launch off jumps, spin, flip and grab the board for trick points, and spend a boost meter. Golden-hour mountain scenery with stylised low-poly models, playable with keyboard or touch. Arcade snowboard racer, trick snowboarding game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1c2540; touch-action: none;
@@ -37,6 +37,27 @@
   #pop.perfect b { color: #7fe9ff; }
   @keyframes pop { 0% { opacity: 0; transform: scale(.6); } 12% { opacity: 1; transform: scale(1.12); }
     22% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+  #pos { top: 34px; left: 16px; font-size: 34px; line-height: 1; }
+  #pos small { font-size: 12px; margin-left: 4px; letter-spacing: 1px; opacity: .85; }
+  #gaps { top: 78px; left: 18px; font: bold 11px/1.5 Arial, sans-serif; font-style: normal; white-space: pre; opacity: .9; letter-spacing: .5px; }
+  #combo { top: 60px; right: 16px; font-size: 18px; color: #ffd23c; }
+  #ultraTag { left: 16px; bottom: 96px; font-size: 13px; letter-spacing: 2px; color: #fff7a8; display: none; animation: blink .5s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  #pop.ultra b { color: #ff6ad5; text-shadow: 0 0 18px #ff6ad5, 2px 0 0 #59d8ff, -2px 0 0 #ffd23c; }
+  body.ultra #vignette { background: radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 40%, rgba(255,60,200,.28) 78%, rgba(60,200,255,.45) 100%); }
+  .rdot { position: absolute; top: -2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; border: 1px solid #0b1220; box-sizing: border-box; }
+  #muteBtn { position: fixed; right: 16px; bottom: 12px; z-index: 6; pointer-events: auto; font: bold 10px Arial, sans-serif; letter-spacing: 1px; color: #fff;
+    background: rgba(10,18,34,.5); border: 1px solid rgba(255,255,255,.4); border-radius: 3px; padding: 5px 8px; cursor: pointer; }
+  #riderCards { display: none; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 760px; }
+  .rcard { pointer-events: auto; cursor: pointer; text-align: left; color: #fff; width: 170px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(10,18,34,.7); border: 2px solid rgba(255,255,255,.18); border-left: 6px solid var(--c); font: 11px/1.3 Arial, sans-serif;
+    display: grid; grid-template-columns: 30px 1fr; column-gap: 6px; row-gap: 3px; align-items: center; }
+  .rcard.sel { border-color: #ffd23c; background: rgba(30,40,70,.85); }
+  .rcard b { grid-column: 1 / 3; font: italic 900 15px "Arial Black", Arial, sans-serif; }
+  .rcard small { grid-column: 1 / 3; opacity: .75; margin-bottom: 2px; }
+  .rcard i { font-style: normal; font-weight: bold; opacity: .7; font-size: 9px; letter-spacing: 1px; }
+  .rcard span { height: 5px; background: rgba(255,255,255,.18); border-radius: 3px; overflow: hidden; }
+  .rcard em { display: block; height: 100%; background: var(--c); filter: brightness(1.5); }
   #big { top: 30%; left: 0; right: 0; text-align: center; font-size: clamp(64px, 16vw, 150px); display: none; }
   #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1;
     background: radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 52%, rgba(20,10,30,.42) 100%); }
@@ -45,12 +66,12 @@
   .speck.go { animation: speck 1.5s ease-in forwards; }
   @keyframes speck { 0% { opacity: .95; transform: scale(.4); } 12% { transform: scale(1); } 60% { opacity: .7; }
     100% { opacity: 0; transform: translateY(28px) scale(.8, 1.5); } }
-  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: rgba(11,18,32,.62); text-align: center; padding: 16px; gap: 10px; z-index: 5; }
-  #overlay h1 { margin: 0; font-size: clamp(40px, 11vw, 96px); font-style: italic; letter-spacing: -2px;
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    background: linear-gradient(180deg, rgba(11,18,32,.5) 0%, rgba(11,18,32,0) 30%, rgba(11,18,32,0) 45%, rgba(11,18,32,.85) 78%); padding-bottom: 3vh !important; text-align: center; padding: 16px; gap: 10px; z-index: 5; }
+  #overlay h1 { margin: 0; position: absolute; top: 5vh; left: 0; right: 0; font-size: clamp(36px, 8vw, 78px); font-style: italic; letter-spacing: -2px;
     text-shadow: 4px 4px 0 #ff3d2e; }
-  #overlay h2 { margin: 0; font-size: 15px; letter-spacing: 3px; color: #ffe45c; }
-  #overlay p { margin: 0; font: 14px/1.55 Arial, sans-serif; max-width: 560px; opacity: .92; }
+  #overlay h2 { margin: 0; position: absolute; top: calc(5vh + clamp(40px, 9vw, 88px)); left: 0; right: 0; font-size: 14px; letter-spacing: 3px; color: #ffe45c; }
+  #overlay p { margin: 0; font: 12px/1.5 Arial, sans-serif; max-width: 720px; opacity: .88; }
   #overlay .stats { font: bold 17px/1.6 Arial, sans-serif; }
   #startBtn { pointer-events: auto; margin-top: 8px; font: inherit; font-style: italic; font-size: 24px; color: #0b1220;
     background: #ffe45c; border: 0; border-radius: 6px; padding: 12px 34px; transform: skewX(-10deg); cursor: pointer; }
@@ -71,6 +92,9 @@
   #bG1 { right: 142px; bottom: 112px; width: 64px; height: 64px; }
   #bG2 { right: 84px; bottom: 148px; width: 64px; height: 64px; }
   #bG3 { right: 14px; bottom: 146px; width: 64px; height: 64px; }
+  .tb.sm { width: 54px; height: 54px; font-size: 10px; }
+  #bG4 { right: 204px; bottom: 104px; } #bG5 { right: 150px; bottom: 186px; } #bG6 { right: 82px; bottom: 218px; }
+  #bUltra { right: 222px; bottom: 26px; width: 62px; height: 62px; border-color: #ff6ad5; font-size: 11px; }
   body.touch #speed { bottom: auto; top: 40px; font-size: 26px; }
   body.touch #boostWrap { bottom: auto; top: 72px; width: 22vw; height: 10px; }
 </style>
@@ -85,6 +109,11 @@
 <div id="speed" class="hud"><span id="speedV">0</span><small>KM/H</small></div>
 <div id="boostWrap" class="hud"><div id="boostBar"></div></div>
 <div id="progress" class="hud"><div id="progDot"></div></div>
+<div id="pos" class="hud"><span id="posV">1</span><small id="posSuf">ST / 6</small></div>
+<div id="gaps" class="hud"></div>
+<div id="combo" class="hud"></div>
+<div id="ultraTag" class="hud">ULTRA READY · E</div>
+<button id="muteBtn">SOUND ON</button>
 <div id="live" class="hud"></div>
 <div id="pop" class="hud"></div>
 <div id="big" class="hud"></div>
@@ -95,18 +124,24 @@
   <div class="tb" id="bG1" data-act="g1">NOSE</div>
   <div class="tb" id="bG2" data-act="g2">TAIL</div>
   <div class="tb" id="bG3" data-act="g3">METHOD</div>
+  <div class="tb sm" id="bG4" data-act="g4">INDY</div>
+  <div class="tb sm" id="bG5" data-act="g5">STALE</div>
+  <div class="tb sm" id="bG6" data-act="g6">BELT</div>
+  <div class="tb" id="bUltra" data-act="ultra">ULTRA</div>
   <div class="tb" id="bBoost" data-act="boost">BOOST</div>
   <div class="tb" id="bJump" data-act="jump">JUMP</div>
 </div>
 
 <div id="overlay">
-  <h2 id="ovSub">STAGE 1 · FUN TEST</h2>
+  <h2 id="ovSub">CHOOSE YOUR RIDER</h2>
   <h1 id="ovTitle">FROSTLINE</h1>
+  <div id="riderCards"></div>
   <div id="ovStats" class="stats"></div>
   <p id="ovHelp"></p>
   <button id="startBtn">START</button>
 </div>
 
+<script src="./vendor/Tone.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
