@@ -8,7 +8,7 @@ export function fmtTime(t) {
 
 export class Hud {
   constructor() {
-    this.el = { speed: $('speedV'), boost: $('boostBar'), boostWrap: $('boostWrap'), timer: $('timer'),
+    this.el = { speed: $('speedV'), boost: $('boostBar'), boostWrap: $('boostWrap'), timer: $('timerV'),
       score: $('scoreV'), dot: $('progDot'), live: $('live'), pop: $('pop'), big: $('big'), fps: $('fps'),
       overlay: $('overlay'), ovTitle: $('ovTitle'), ovSub: $('ovSub'), ovStats: $('ovStats'), ovHelp: $('ovHelp'),
       btn: $('startBtn') };

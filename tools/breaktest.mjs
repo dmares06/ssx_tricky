@@ -7,7 +7,7 @@ const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = [];
 p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
 p.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
-await p.goto('http://localhost:8123/index.html');
+await p.goto('http://localhost:8123/index.html?q=0');
 await p.waitForFunction(() => window.__game);
 const snap = () => p.evaluate(() => { const g = window.__game, h = g.ph; return { st: g.state, s: h.loc.s, d: h.loc.d, v: h.speed, y: h.pos.y,
   rel: h.yaw - g.track.yawAt(h.loc), lim: g.track.hwAt(h.loc) + g.track.edgeLimit, crash: h.crashT, gr: h.grounded,

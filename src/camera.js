@@ -5,9 +5,9 @@ import * as THREE from './three.js';
 export const CAM = {
   dist: 4.6, height: 2.1,
   distPerSpeed: 0.03,     // extra distance per m/s
-  airDist: 2.2, airHeight: 2.4, // extra pull-back / lift while airborne
+  airDist: -0.7, airHeight: -0.55, // big air: camera drops lower and closer
   lookAhead: 7,           // m ahead of the rider the camera aims at
-  airLookDown: 5,         // m the aim point drops in the air (landing bias)
+  airLookDown: 1.2,        // m the aim point drops in the air (landing bias)
   yawLag: 4.5,            // 1/s; lower = more swing in carves
   fovBase: 60, fovPerSpeed: 0.32, fovBoost: 10, fovMax: 96,
   minGround: 1.6,         // m the camera keeps above the snow

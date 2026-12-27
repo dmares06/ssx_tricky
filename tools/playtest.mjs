@@ -4,7 +4,7 @@
 import { createRequire } from 'module';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const mode = process.argv[2] || 'desktop';
-const URL = 'http://localhost:8123/index.html?auto=1';
+const URL = 'http://localhost:8123/index.html?auto=1&q=0';
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const ctx = await b.newContext(mode === 'mobile'
   ? { ...devices['iPhone 13 landscape'] }

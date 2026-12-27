@@ -180,7 +180,11 @@ export function buildTrack(course) {
       const edge = Math.abs(d) - (hw[i] + (hw[i + 1] - hw[i]) * t);
       if (edge > 0) {
         const e = Math.min(edge, BERM_MAX);
-        y += BERM_K * e * e + (edge - e) * 2 * BERM_K * BERM_MAX;
+        y += BERM_K * e * e;
+        if (edge > BERM_MAX) { // valley wall beyond the bank (the rider never gets here)
+          const x = edge - BERM_MAX, side = d > 0 ? 31.7 : 0;
+          y += x * (0.3 + 0.5 * noise2(s / 110, side)) + (noise2(s / 28, d / 28 + side) - 0.5) * 14 * Math.min(1, x / 30);
+        }
       }
       return y + this.featureHeight(s, d);
     },
@@ -195,6 +199,7 @@ export function buildTrack(course) {
       return yaw[i] + (yaw[Math.min(N - 1, i + 1)] - yaw[i]) * t;
     },
     hwAt(loc) { return hw[loc.i]; },
+    hwS(s) { return hw[Math.max(0, Math.min(N - 1, Math.floor(s / DS)))]; },
     rightX(loc) { return rx[loc.i]; },
     rightZ(loc) { return rz[loc.i]; },
 
@@ -229,119 +234,139 @@ export function buildTrack(course) {
   return track;
 }
 
+// Cheap 2D value noise (0..1), shared by terrain and scenery.
+export function noise2(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const h = (a, b) => { const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return t - Math.floor(t); };
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return (h(xi, yi) * (1 - u) + h(xi + 1, yi) * u) * (1 - v) + (h(xi, yi + 1) * (1 - u) + h(xi + 1, yi + 1) * u) * v;
+}
+
 // ---------------------------------------------------------------------------
-// Greybox meshes: snow ribbon in chunks (for culling), edge poles, cone trees,
-// start/finish arches.
+// Snow material: lit standard material + corduroy grooming on the run,
+// wind ripples off it, and view-dependent glitter that twinkles as you move.
+// ---------------------------------------------------------------------------
+export function makeSnowMaterial() {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true }); // snow is diffuse: Lambert is far cheaper per pixel than PBR
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aTrk;\nvarying vec3 vTrk;\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrk = aTrk;\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vTrk; varying vec3 vWPos;
+float sHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float sNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = sHash(vec3(i, 1.0)), b = sHash(vec3(i + vec2(1, 0), 1.0)), c = sHash(vec3(i + vec2(0, 1), 1.0)), d = sHash(vec3(i + vec2(1, 1), 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float camD = length(vViewPosition);
+  float nearF = 1.0 - smoothstep(25.0, 90.0, camD);
+  float groom = 1.0 - vTrk.z;                      // 1 on the groomed run, 0 off-course
+  float cord = sin(vTrk.x * 17.0) * 0.5 + 0.5;     // corduroy lines run down the hill
+  diffuseColor.rgb *= 1.0 - 0.10 * cord * groom * nearF;
+  float rip = sNoise(vec2(vTrk.y * 0.9 + vTrk.x * 0.25, vTrk.x * 0.16));
+  diffuseColor.rgb *= 1.0 - 0.14 * rip * vTrk.z * nearF; // sastrugi ripples off-course
+  diffuseColor.rgb *= 0.94 + 0.06 * sNoise(vWPos.xz * 0.07);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  { // glitter: sparse cells that light up only at certain view angles
+    vec3 cell = floor(vWPos * 9.0);
+    float h = sHash(cell);
+    vec3 vd = normalize(vViewPosition);
+    float tw = fract(h * 43.0 + dot(vd, vec3(7.3, 11.1, 5.7)) * 5.0 + vWPos.x * 0.05);
+    float sp = step(0.985, h) * smoothstep(0.82, 1.0, tw) * (1.0 - smoothstep(6.0, 55.0, camD));
+    totalEmissiveRadiance += vec3(1.0, 0.93, 0.8) * sp * 5.0;
+  }`);
+  };
+  return mat;
+}
+
+// ---------------------------------------------------------------------------
+// Terrain meshes: groomed run + banks (fine grid, chunked for culling) and the
+// valley walls either side (coarse grid). Dressing lives in scenery.js.
 // ---------------------------------------------------------------------------
 function buildMeshes(track, hw) {
   const group = new THREE.Group();
   const COLS = 37, EXTRA = BERM_MAX + 1;
+  const mat = makeSnowMaterial();
+  track.snowMaterial = mat;
+  const v = new THREE.Vector3();
 
-  // Row s-values: uniform grid + a tight pair at every kicker lip so the lip
-  // is a crisp face in the mesh, matching the physics.
   const rows = [];
   for (let s = 0; s <= track.total - DS; s += DS) rows.push(s);
   for (const f of track.features) if (f.type === 'kicker') rows.push(f.s1 - 0.02, f.s1 + 0.02);
   rows.sort((a, b) => a - b);
 
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  const v = new THREE.Vector3();
-  const CHUNK = 60;
-  for (let r0 = 0; r0 < rows.length - 1; r0 += CHUNK) {
-    const r1 = Math.min(rows.length - 1, r0 + CHUNK);
-    const nr = r1 - r0 + 1;
-    const pos = new Float32Array(nr * COLS * 3), col = new Float32Array(nr * COLS * 3);
+  // dOf(c, h) gives the lateral coordinate of column c for half-width h.
+  const makeChunk = (rowS, nCols, dOf, colorOf, casts) => {
+    const nr = rowS.length;
+    const pos = new Float32Array(nr * nCols * 3), col = new Float32Array(nr * nCols * 3), trk = new Float32Array(nr * nCols * 3);
     const idx = [];
+    const c3 = [0, 0, 0];
     for (let r = 0; r < nr; r++) {
-      const s = rows[r0 + r];
+      const s = rowS[r];
       const h = hw[Math.min(track.N - 1, Math.floor(s / DS))];
-      for (let c = 0; c < COLS; c++) {
-        const d = ((c / (COLS - 1)) * 2 - 1) * (h + EXTRA);
+      for (let c = 0; c < nCols; c++) {
+        const d = dOf(c, h);
         track.pointAt(s, d, v);
-        const o = (r * COLS + c) * 3;
+        const o = (r * nCols + c) * 3;
         pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
-        const band = Math.floor(s / 10) % 2 ? 0.93 : 0.74;
-        let cr = band, cg = band + 0.01, cb = band + 0.05;
-        const fh = track.featureHeight(s, d);
-        if (Math.abs(d) > h) { cr = 0.42; cg = 0.5; cb = 0.64; }
-        else if (s > track.finishS && s < track.finishS + 6) { cr = 0.9; cg = 0.15; cb = 0.2; }
-        else if (fh > 0.03) {
-          const k = Math.min(1, fh / 2);
-          cr = 0.95; cg = 0.72 - 0.3 * k; cb = 0.3 - 0.2 * k;
-        }
-        col[o] = cr; col[o + 1] = cg; col[o + 2] = cb;
+        const off = Math.min(1, Math.max(0, (Math.abs(d) - h) / 2));
+        trk[o] = d; trk[o + 1] = s; trk[o + 2] = off;
+        colorOf(s, d, h, c3);
+        col[o] = c3[0]; col[o + 1] = c3[1]; col[o + 2] = c3[2];
       }
     }
-    for (let r = 0; r < nr - 1; r++) for (let c = 0; c < COLS - 1; c++) {
-      const a = r * COLS + c, b = a + 1, e = a + COLS, f = e + 1;
+    for (let r = 0; r < nr - 1; r++) for (let c = 0; c < nCols - 1; c++) {
+      const a = r * nCols + c, b = a + 1, e = a + nCols, f = e + 1;
       idx.push(a, b, e, b, f, e);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aTrk', new THREE.BufferAttribute(trk, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
-    group.add(new THREE.Mesh(geo, mat));
-  }
-
-  // Edge poles: speed reference.
-  const m4 = new THREE.Matrix4(), c3 = new THREE.Color();
-  const nPoles = Math.floor(track.total / 20) * 2;
-  const poles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 3, 0.3),
-    new THREE.MeshLambertMaterial(), nPoles);
-  let n = 0;
-  for (let s = 10; s < track.total - 10 && n < nPoles - 1; s += 20) {
-    const h = hw[Math.floor(s / DS)];
-    for (const side of [-1, 1]) {
-      track.pointAt(s, side * (h + 0.5), v);
-      m4.makeTranslation(v.x, v.y + 1.5, v.z);
-      poles.setMatrixAt(n, m4);
-      poles.setColorAt(n, c3.set(side < 0 ? 0xe03a3a : 0x2f6fe0));
-      n++;
-    }
-  }
-  poles.count = n;
-  group.add(poles);
-
-  // Cone "trees" on the berm tops.
-  const nTrees = Math.floor(track.total / 6);
-  const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(1.8, 7, 5),
-    new THREE.MeshLambertMaterial({ color: 0x4a5a52, flatShading: true }), nTrees);
-  let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const q = new THREE.Quaternion(), sc = new THREE.Vector3();
-  for (let k = 0; k < nTrees; k++) {
-    const s = 5 + rnd() * (track.total - 10);
-    const h = hw[Math.floor(s / DS)];
-    const side = rnd() < 0.5 ? -1 : 1;
-    track.pointAt(s, side * (h + 5 + rnd() * 5), v);
-    const k2 = 0.7 + rnd() * 0.9;
-    sc.set(k2, k2, k2);
-    v.y += 3.3 * k2;
-    m4.compose(v, q, sc);
-    trees.setMatrixAt(k, m4);
-  }
-  group.add(trees);
-
-  // Start + finish arches.
-  const arch = (s, color) => {
-    const h = hw[Math.floor(s / DS)];
-    const matA = new THREE.MeshLambertMaterial({ color });
-    const a = new THREE.Vector3(), b = new THREE.Vector3();
-    track.pointAt(s, -h, a); track.pointAt(s, h, b);
-    for (const p of [a, b]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(1, 9, 1), matA);
-      post.position.set(p.x, p.y + 4.5, p.z);
-      group.add(post);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(1, 1.6, a.distanceTo(b) + 1), matA);
-    beam.position.set((a.x + b.x) / 2, Math.max(a.y, b.y) + 9, (a.z + b.z) / 2);
-    beam.lookAt(b.x, beam.position.y, b.z);
-    group.add(beam);
+    const m = new THREE.Mesh(geo, mat);
+    m.receiveShadow = true; m.castShadow = casts;
+    group.add(m);
   };
-  arch(track.startS + 12, 0x2f6fe0);
-  arch(track.finishS, 0xe03a3a);
 
+  // Run colours: clean snow, churned landing zones, painted lip lines, finish line.
+  const runColor = (s, d, h, c) => {
+    let w = 0.9, b = 0.93;
+    for (const f of track.features) { // churned-up snow where people land
+      if (f.type !== 'kicker') continue;
+      if (s > f.s1 + 18 && s < f.s1 + 85 && Math.abs(d - f.d) < f.w / 2 + 3) {
+        const n = noise2(s * 0.9, d * 0.9); w -= 0.07 * n; b -= 0.04 * n;
+      }
+      if (s > f.s1 - 1.2 && s <= f.s1 && Math.abs(d - f.d) < f.w / 2) { c[0] = 0.1; c[1] = 0.35; c[2] = 0.85; return; }
+    }
+    if (s > track.finishS && s < track.finishS + 3) { c[0] = 0.8; c[1] = 0.08; c[2] = 0.1; return; }
+    c[0] = w; c[1] = w + 0.01; c[2] = b;
+  };
+  const CHUNK = 60;
+  for (let r0 = 0; r0 < rows.length - 1; r0 += CHUNK) {
+    makeChunk(rows.slice(r0, Math.min(rows.length, r0 + CHUNK + 1)), COLS,
+      (c, h) => ((c / (COLS - 1)) * 2 - 1) * (h + EXTRA), runColor, true);
+  }
+
+  // Valley walls: snow with granite showing through on the steep, rough parts.
+  const OFFS = [EXTRA, EXTRA + 9, 26, 46, 78, 125, 190];
+  const wallColor = (s, d, h, c) => {
+    const rock = Math.max(0, noise2(s / 40 + 9, d / 40) - 0.62) * 3.2;
+    const w = 0.9 - 0.5 * Math.min(1, rock);
+    c[0] = w; c[1] = w + 0.01; c[2] = w + 0.05;
+  };
+  const SK = 6, SKCH = 40;
+  const srows = [];
+  for (let s = 0; s <= track.total - DS; s += SK) srows.push(s);
+  for (const side of [-1, 1]) {
+    for (let r0 = 0; r0 < srows.length - 1; r0 += SKCH) {
+      makeChunk(srows.slice(r0, Math.min(srows.length, r0 + SKCH + 1)), OFFS.length,
+        side > 0 ? (c, h) => h + OFFS[c] : (c, h) => -(h + OFFS[OFFS.length - 1 - c]), wallColor, false);
+    }
+  }
   return group;
 }
