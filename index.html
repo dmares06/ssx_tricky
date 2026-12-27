@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Frostline — Stage 1 Greybox</title>
+<meta name="claude:search" content="Frostline is an original 3D arcade snowboarding game prototype (greybox stage). You ride down a mountain course at high speed, launch off jumps, spin, flip and grab the board for trick points, and spend a boost meter. Flat-colour low-poly look, playable with keyboard or touch. Arcade snowboard racer, trick snowboarding game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #86b4e6; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    font-family: "Arial Black", Impact, "Helvetica Neue", Arial, sans-serif; color: #fff; }
+  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
+  .hud { position: fixed; pointer-events: none; font-style: italic; text-shadow: 0 2px 0 #0b1220, 0 0 8px rgba(0,0,0,.55); }
+  #timer { top: 10px; left: 50%; transform: translateX(-50%); font-size: 26px; }
+  #score { top: 10px; right: 14px; font-size: 22px; text-align: right; }
+  #score small { display: block; font-size: 11px; opacity: .8; letter-spacing: 1px; }
+  #fps { top: 10px; left: 14px; font-size: 11px; font-style: normal; opacity: .75; }
+  #speed { left: 14px; bottom: 58px; font-size: 44px; line-height: 1; }
+  #speed small { font-size: 14px; margin-left: 4px; }
+  #boostWrap { left: 14px; bottom: 30px; width: min(46vw, 300px); height: 20px; border: 3px solid #0b1220;
+    background: rgba(11,18,32,.55); border-radius: 4px; transform: skewX(-12deg); overflow: hidden; }
+  #boostBar { height: 100%; width: 0%; background: linear-gradient(90deg, #ffb300, #ff3d2e); }
+  #boostWrap.full #boostBar { background: linear-gradient(90deg, #fff36b, #ff7a00); }
+  #progress { left: 50%; bottom: 8px; transform: translateX(-50%); width: min(70vw, 520px); height: 6px;
+    background: rgba(11,18,32,.5); border-radius: 3px; }
+  #progDot { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+    background: #ff3d2e; border: 2px solid #fff; box-sizing: border-box; }
+  #live { top: 20%; left: 0; right: 0; text-align: center; font-size: clamp(20px, 4.5vw, 38px); color: #ffe45c; }
+  #pop { top: 30%; left: 0; right: 0; text-align: center; font-size: clamp(20px, 4.2vw, 34px); opacity: 0; }
+  #pop b { display: block; font-size: 1.5em; }
+  #pop.show { animation: pop 1.6s ease-out forwards; }
+  #pop.clean b { color: #7dff8a; } #pop.sketchy b { color: #ffb347; } #pop.crash b { color: #ff5a4d; }
+  #pop.perfect b { color: #6fe9ff; }
+  @keyframes pop { 0% { opacity: 0; transform: scale(.6); } 12% { opacity: 1; transform: scale(1.12); }
+    22% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px); } }
+  #big { top: 36%; left: 0; right: 0; text-align: center; font-size: clamp(64px, 16vw, 150px); display: none; }
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(11,18,32,.62); text-align: center; padding: 16px; gap: 10px; z-index: 5; }
+  #overlay h1 { margin: 0; font-size: clamp(40px, 11vw, 96px); font-style: italic; letter-spacing: -2px;
+    text-shadow: 4px 4px 0 #ff3d2e; }
+  #overlay h2 { margin: 0; font-size: 15px; letter-spacing: 3px; color: #ffe45c; }
+  #overlay p { margin: 0; font: 14px/1.55 Arial, sans-serif; max-width: 560px; opacity: .92; }
+  #overlay .stats { font: bold 17px/1.6 Arial, sans-serif; }
+  #startBtn { pointer-events: auto; margin-top: 8px; font: inherit; font-style: italic; font-size: 24px; color: #0b1220;
+    background: #ffe45c; border: 0; border-radius: 6px; padding: 12px 34px; transform: skewX(-10deg); cursor: pointer; }
+  /* touch controls */
+  #touch { position: fixed; inset: 0; display: none; z-index: 3; }
+  body.touch #touch { display: block; }
+  #steerZone { position: absolute; left: 0; top: 0; bottom: 0; width: 52%; }
+  #stick { position: absolute; display: none; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,.5); background: rgba(11,18,32,.25); pointer-events: none; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border-radius: 50%;
+    background: rgba(255,255,255,.75); transform: translate(-50%,-50%); }
+  .tb { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,.7); background: rgba(11,18,32,.4); font-size: 13px; font-style: italic;
+    touch-action: none; }
+  .tb.on { background: rgba(255,228,92,.8); color: #0b1220; }
+  #bJump { right: 18px; bottom: 26px; width: 104px; height: 104px; font-size: 17px; }
+  #bBoost { right: 136px; bottom: 22px; width: 76px; height: 76px; border-color: #ff7a00; }
+  #bG1 { right: 142px; bottom: 112px; width: 64px; height: 64px; }
+  #bG2 { right: 84px; bottom: 148px; width: 64px; height: 64px; }
+  #bG3 { right: 14px; bottom: 146px; width: 64px; height: 64px; }
+  body.touch #speed { bottom: auto; top: 44px; font-size: 30px; }
+  body.touch #boostWrap { bottom: auto; top: 82px; width: 24vw; height: 14px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="fps" class="hud"></div>
+<div id="timer" class="hud">0:00.0</div>
+<div id="score" class="hud"><small>TRICK SCORE</small><span id="scoreV">0</span></div>
+<div id="speed" class="hud"><span id="speedV">0</span><small>KM/H</small></div>
+<div id="boostWrap" class="hud"><div id="boostBar"></div></div>
+<div id="progress" class="hud"><div id="progDot"></div></div>
+<div id="live" class="hud"></div>
+<div id="pop" class="hud"></div>
+<div id="big" class="hud"></div>
+
+<div id="touch">
+  <div id="steerZone"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <div class="tb" id="bG1" data-act="g1">NOSE</div>
+  <div class="tb" id="bG2" data-act="g2">TAIL</div>
+  <div class="tb" id="bG3" data-act="g3">METHOD</div>
+  <div class="tb" id="bBoost" data-act="boost">BOOST</div>
+  <div class="tb" id="bJump" data-act="jump">JUMP</div>
+</div>
+
+<div id="overlay">
+  <h2 id="ovSub">STAGE 1 · GREYBOX FUN TEST</h2>
+  <h1 id="ovTitle">FROSTLINE</h1>
+  <div id="ovStats" class="stats"></div>
+  <p id="ovHelp"></p>
+  <button id="startBtn">START</button>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
