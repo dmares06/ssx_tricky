@@ -3,6 +3,7 @@ import * as THREE from './three.js';
 import { buildTrack, COURSE_1 } from './track.js';
 import { RiderPhysics, TUNING } from './physics.js';
 import { RiderRig } from './rider.js';
+import { RIDERS } from './riders.js';
 import { ChaseCamera, CAM } from './camera.js';
 import { Input } from './input.js';
 import { Hud, fmtTime } from './hud.js';
@@ -57,8 +58,14 @@ const spray = new Spray(scene);
 const air = new Air(scene);
 const trail = new Trail(scene);
 const specks = new LensSpecks();
-const rig = new RiderRig();
-scene.add(rig.root, rig.shadow);
+let rig = null, riderIndex = 0;
+function setRider(i) { // swap the on-screen rider (looks + stats)
+  if (rig) scene.remove(rig.root, rig.shadow);
+  riderIndex = i;
+  rig = new RiderRig(RIDERS[i]);
+  scene.add(rig.root, rig.shadow);
+}
+setRider(0);
 
 let state = 'title'; // title | countdown | race | finished
 let raceTime = 0, countT = 0, countN = 0;
@@ -71,6 +78,7 @@ const ph = new RiderPhysics(track, (type, d) => {
   if (type === 'jump') {
     if (d.perfect) hud.pop('PERFECT!', 'lip release', 'perfect');
     spray.burst(ph.pos, 14, 4); // spray off the lip
+    rig.onJump();
   } else if (type === 'land') {
     if (d.quality === 'crash') {
       hud.pop(CALLOUT.crash, 'trick lost · boost emptied', 'crash'); cam.shake(1.4);
@@ -248,7 +256,8 @@ requestAnimationFrame(frame);
 
 // Debug / playtest handle.
 window.__game = {
-  ph, track, input, TUNING, CAM, cam, renderer, rig, sky, scene, scenery, THREE,
+  ph, track, input, TUNING, CAM, cam, renderer, sky, scene, scenery, THREE, setRider, RIDERS,
+  get rig() { return rig; },
   get quality() { return quality; }, setQuality(q) { quality = q; applyQuality(); },
   get state() { return state; }, get fps() { return fps; }, get raceTime() { return raceTime; },
   start: startRun,
