@@ -1,0 +1,25 @@
+{
+  "name": "ssx_tricky",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dmares06/ssx_tricky.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/dmares06/ssx_tricky/issues"
+  },
+  "homepage": "https://github.com/dmares06/ssx_tricky#readme",
+  "dependencies": {
+    "three": "^0.170.0",
+    "tone": "^15.1.22"
+  },
+  "type": "module"
+}
